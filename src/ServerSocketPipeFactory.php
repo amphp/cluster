@@ -19,12 +19,15 @@ use Amp\Socket\SocketAddress;
 use Amp\Socket\SocketException;
 use Amp\Sync\Channel;
 use Amp\Sync\ChannelException;
+use Amp\Sync\LocalMutex;
 use function Amp\async;
 
 final class ServerSocketPipeFactory implements ServerSocketFactory, Closable
 {
     use ForbidCloning;
     use ForbidSerialization;
+
+    private readonly LocalMutex $mutex;
 
     /** @var Channel<never, SocketAddress|null> */
     private readonly Channel $channel;
@@ -39,6 +42,7 @@ final class ServerSocketPipeFactory implements ServerSocketFactory, Closable
     public function __construct(WritableStream&ResourceStream $stream)
     {
         $serializer = new NativeSerializer();
+        $this->mutex = new LocalMutex();
         $this->channel = new StreamChannel(new ReadableIterableStream([]), $stream, $serializer);
         $this->pipe = new StreamResourceReceivePipe($stream, $serializer);
     }
@@ -85,6 +89,9 @@ final class ServerSocketPipeFactory implements ServerSocketFactory, Closable
             $address = SocketAddress\fromString($address);
         }
 
+        // Prevent overlapping calls to avoid sending a request which then fails due to a pending receive() call.
+        $lock = $this->mutex->acquire();
+
         try {
             $this->channel->send($address);
 
@@ -94,6 +101,8 @@ final class ServerSocketPipeFactory implements ServerSocketFactory, Closable
                 'Failed sending request to bind server socket: ' . $exception->getMessage(),
                 previous: $exception,
             );
+        } finally {
+            $lock->release();
         }
 
         $stream = $received->getResource();

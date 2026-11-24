@@ -4,6 +4,7 @@ namespace Amp\Cluster\Test;
 
 use Amp\Cluster\ServerSocketPipeFactory;
 use Amp\Cluster\ServerSocketPipeProvider;
+use Amp\Future;
 use Amp\PHPUnit\AsyncTestCase;
 use Amp\Socket;
 use Amp\Socket\BindContext;
@@ -63,6 +64,28 @@ class ServerSocketPipeTest extends AsyncTestCase
         $socketFactory->close();
         $server->close();
         $occupiedSocket->close();
+
+        $future->await(new TimeoutCancellation(1));
+    }
+
+    public function testConcurrentListenReceivesReplyToOwnRequest(): void
+    {
+        [$providerSocket, $factorySocket] = Socket\createSocketPair();
+
+        $provider = new ServerSocketPipeProvider();
+        $future = async(fn () => $provider->provideFor($providerSocket));
+
+        $socketFactory = new ServerSocketPipeFactory($factorySocket);
+
+        [$server1, $server2] = Future\await([
+            async(fn () => $socketFactory->listen('127.0.0.1:0')),
+            async(fn () => $socketFactory->listen('127.0.0.1:0')),
+        ], new TimeoutCancellation(1));
+
+        self::assertSame('127.0.0.1', $server1->getAddress()->getAddress());
+        self::assertSame('127.0.0.1', $server2->getAddress()->getAddress());
+
+        $socketFactory->close();
 
         $future->await(new TimeoutCancellation(1));
     }
