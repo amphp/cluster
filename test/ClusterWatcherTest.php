@@ -338,6 +338,42 @@ class ClusterWatcherTest extends AsyncTestCase
         )));
     }
 
+    public function testServerSocketProviderFailureRestartsWorker(): void
+    {
+        $handler = new TestHandler();
+        $this->logger->pushHandler($handler);
+
+        $watcher = new ClusterWatcher(
+            script: __DIR__ . '/scripts/test-malformed-socket-request.php',
+            logger: $this->logger,
+            hub: new LocalIpcHub(),
+        );
+
+        $watcher->start(1);
+
+        try {
+            $iterator = $watcher->getMessageIterator();
+
+            self::assertTrue($iterator->continue());
+            $first = $iterator->getValue();
+
+            // The replacement is started after a 1-second delay, as the first worker failed soon after starting.
+            self::assertTrue($iterator->continue());
+            $second = $iterator->getValue();
+        } finally {
+            $watcher->stop();
+        }
+
+        self::assertSame('started', $first->getData());
+        self::assertSame('started', $second->getData());
+        self::assertNotSame($first->getWorker()->getId(), $second->getWorker()->getId());
+
+        self::assertTrue($handler->hasErrorThatContains(\sprintf(
+            'Worker %d killed: Providing server sockets failed: ValueError: ',
+            $first->getWorker()->getId(),
+        )));
+    }
+
     public function testUnresponsiveWorkerIsKilledAndLogged(): void
     {
         $handler = new TestHandler();

@@ -20,6 +20,7 @@ use Amp\Pipeline\ConcurrentIterator;
 use Amp\Pipeline\Queue;
 use Amp\Socket\ResourceSocket;
 use Amp\Socket\Socket;
+use Amp\Socket\SocketException;
 use Amp\Sync\ChannelException;
 use Amp\TimeoutCancellation;
 use Monolog\Handler\PsrHandler;
@@ -282,7 +283,20 @@ final class ClusterWatcher
         ): void {
             $startedAt = now();
 
-            async($this->provider->provideFor(...), $socket, $deferredCancellation->getCancellation())->ignore();
+            async(function () use ($socket, $deferredCancellation): void {
+                try {
+                    $this->provider->provideFor($socket, $deferredCancellation->getCancellation());
+                } catch (CancelledException) {
+                    // The worker has stopped.
+                } catch (\Throwable $exception) {
+                    // The worker can no longer obtain server sockets, kill and restart the worker.
+                    $deferredCancellation->cancel(new ClusterException(\sprintf(
+                        'Providing server sockets failed: %s: %s',
+                        \get_class($exception),
+                        $exception->getMessage(),
+                    ), previous: $exception));
+                }
+            })->ignore();
 
             try {
                 try {

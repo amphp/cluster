@@ -115,24 +115,23 @@ final class ContextClusterWorker extends AbstractLogger implements ClusterWorker
         $cancellation = $this->deferredCancellation->getCancellation();
 
         try {
+            /** @var WorkerMessage|null $message Null sent when shutdown is requested. */
+            while ($message = $this->context->receive($cancellation)) {
+                $this->lastActivity = $this->now;
+
+                match ($message->type) {
+                    WorkerMessageType::Pong => null,
+
+                    WorkerMessageType::Data => $this->queue
+                        ->pushAsync(new ClusterWorkerMessage($this, $message->data))
+                        ->ignore(),
+
+                    WorkerMessageType::Log => $this->handleLogRecord($message->data),
+                };
+            }
+
+            // Only the join timeout is caught here. Cancelling the receive above is thrown from the catch below.
             try {
-                // We get null as last message from the cluster-runner in case it's shutting down cleanly.
-                // In that case, join it.
-                /** @var WorkerMessage $message */
-                while ($message = $this->context->receive($cancellation)) {
-                    $this->lastActivity = $this->now;
-
-                    match ($message->type) {
-                        WorkerMessageType::Pong => null,
-
-                        WorkerMessageType::Data => $this->queue
-                            ->pushAsync(new ClusterWorkerMessage($this, $message->data))
-                            ->ignore(),
-
-                        WorkerMessageType::Log => $this->handleLogRecord($message->data),
-                    };
-                }
-
                 if ($shutdownTimeout === null) {
                     $this->joinFuture->await();
                 } else {
