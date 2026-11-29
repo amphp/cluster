@@ -62,8 +62,15 @@ final class ServerSocketPipeFactory implements ServerSocketFactory, Closable
 
     private static function closeChannel(Channel $channel): void
     {
-        if (!$channel->isClosed()) {
+        if ($channel->isClosed()) {
+            return;
+        }
+
+        try {
             $channel->send(null);
+        } catch (ChannelException) {
+            // Ignore if the providing process has already closed the transfer socket.
+        } finally {
             $channel->close();
         }
     }

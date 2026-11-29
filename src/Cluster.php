@@ -182,6 +182,12 @@ final class Cluster implements Channel
     {
         // Don't close the ipcChannel directly here, that's the task of the process-runner
         $this->loopCancellation->cancel();
+
+        $this->serverSocketFactory->close();
+
+        if (!$this->queue->isComplete()) {
+            $this->queue->complete();
+        }
     }
 
     #[\Override]
@@ -220,8 +226,7 @@ final class Cluster implements Channel
         } catch (\Throwable) {
             // IPC Channel manually closed
         } finally {
-            $this->loopCancellation->cancel();
-            $this->queue->complete();
+            $this->close();
         }
     }
 }

@@ -13,6 +13,7 @@ use Amp\ForbidSerialization;
 use Amp\Future;
 use Amp\Interval;
 use Amp\Parallel\Context\Context;
+use Amp\Parallel\Context\ContextException;
 use Amp\Parallel\Context\ProcessContext;
 use Amp\Pipeline\Queue;
 use Amp\Socket\Socket;
@@ -252,7 +253,7 @@ final class ContextClusterWorker extends AbstractLogger implements ClusterWorker
 
             try {
                 $this->joinFuture->await($cancellation);
-            } catch (CancelledException) {
+            } catch (CancelledException|ContextException) {
                 // Worker did not die normally within cancellation window
             }
         } finally {

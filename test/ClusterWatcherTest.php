@@ -374,6 +374,37 @@ class ClusterWatcherTest extends AsyncTestCase
         )));
     }
 
+    public function testRestartHandlesWorkerDyingDuringShutdown(): void
+    {
+        /** @var ClusterWatcher<string, string> $watcher */
+        $watcher = new ClusterWatcher(
+            script: __DIR__ . '/scripts/test-exit-on-termination.php',
+            logger: $this->logger,
+            hub: new LocalIpcHub(),
+        );
+
+        $watcher->start(1);
+
+        try {
+            $iterator = $watcher->getMessageIterator();
+
+            self::assertTrue($iterator->continue());
+            $first = $iterator->getValue();
+
+            // Must not throw, as the worker is restarted.
+            $watcher->restart();
+
+            self::assertTrue($iterator->continue());
+            $second = $iterator->getValue();
+        } finally {
+            $watcher->stop();
+        }
+
+        self::assertSame('started', $first->getData());
+        self::assertSame('started', $second->getData());
+        self::assertNotSame($first->getWorker()->getId(), $second->getWorker()->getId());
+    }
+
     public function testUnresponsiveWorkerIsKilledAndLogged(): void
     {
         $handler = new TestHandler();
