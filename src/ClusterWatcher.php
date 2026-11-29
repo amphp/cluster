@@ -20,7 +20,6 @@ use Amp\Pipeline\ConcurrentIterator;
 use Amp\Pipeline\Queue;
 use Amp\Socket\ResourceSocket;
 use Amp\Socket\Socket;
-use Amp\Socket\SocketException;
 use Amp\Sync\ChannelException;
 use Amp\TimeoutCancellation;
 use Monolog\Handler\PsrHandler;
