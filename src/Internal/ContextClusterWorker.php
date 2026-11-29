@@ -91,7 +91,7 @@ final class ContextClusterWorker extends AbstractLogger implements ClusterWorker
         $interval = new Interval(1, weakClosure(function () use ($pingTimeout): void {
             $this->now = now();
 
-            if ($this->lastActivity < $this->now - $pingTimeout) {
+            if ($this->lastActivity + 1 < $this->now - $pingTimeout) {
                 $this->close(new ClusterException(\sprintf('No response to pings within %g seconds', $pingTimeout)));
                 return;
             }
