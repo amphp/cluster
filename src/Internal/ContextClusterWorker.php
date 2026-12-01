@@ -48,7 +48,8 @@ final class ContextClusterWorker extends AbstractLogger implements ClusterWorker
 
     private readonly Future $joinFuture;
 
-    private bool $shutdownRequested = false;
+    /** @var float|null Time shutdown was requested; from then on the shutdown timeout bounds the worker, not pings. */
+    private ?float $shutdownRequestedAt = null;
 
     /**
      * @param positive-int $id
@@ -89,8 +90,19 @@ final class ContextClusterWorker extends AbstractLogger implements ClusterWorker
      */
     public function run(float $pingTimeout, ?float $shutdownTimeout): void
     {
-        $interval = new Interval(1, weakClosure(function () use ($pingTimeout): void {
+        $interval = new Interval(1, weakClosure(function () use ($pingTimeout, $shutdownTimeout): void {
             $this->now = now();
+
+            // A worker shutting down no longer answers pings, e.g. while draining connections.
+            if ($this->shutdownRequestedAt !== null) {
+                if ($shutdownTimeout !== null && $this->shutdownRequestedAt < $this->now - $shutdownTimeout) {
+                    $this->close(new ClusterException(\sprintf(
+                        'Did not exit within %g seconds of shutting down',
+                        $shutdownTimeout,
+                    )));
+                }
+                return;
+            }
 
             if ($this->lastActivity + 1.0 < $this->now - $pingTimeout) {
                 $this->close(new ClusterException(\sprintf('No response to pings within %g seconds', $pingTimeout)));
@@ -235,12 +247,12 @@ final class ContextClusterWorker extends AbstractLogger implements ClusterWorker
 
     public function isShutdownRequested(): bool
     {
-        return $this->shutdownRequested;
+        return $this->shutdownRequestedAt !== null;
     }
 
     public function shutdown(?Cancellation $cancellation = null): void
     {
-        $this->shutdownRequested = true;
+        $this->shutdownRequestedAt = now();
 
         try {
             if (!$this->context->isClosed()) {
