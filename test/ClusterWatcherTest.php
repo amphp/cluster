@@ -211,6 +211,33 @@ class ClusterWatcherTest extends AsyncTestCase
         $this->assertSame(2, $received);
     }
 
+    public function testWorkerDrainingLongerThanPingTimeoutIsNotKilled(): void
+    {
+        $handler = new TestHandler();
+        $this->logger->pushHandler($handler);
+
+        $watcher = new ClusterWatcher(
+            script: __DIR__ . '/scripts/test-drain-on-termination.php',
+            logger: $this->logger,
+            hub: new LocalIpcHub(),
+            workerPingTimeout: 1,
+        );
+
+        $watcher->start(1);
+
+        $received = [];
+        foreach ($watcher->getMessageIterator() as $message) {
+            $received[] = $message->getData();
+
+            if ($message->getData() === 'Active') {
+                async($watcher->stop(...), new TimeoutCancellation(4.5));
+            }
+        }
+
+        self::assertSame(['Active', 'Drained'], $received);
+        self::assertFalse($handler->hasErrorThatContains('No response to pings'));
+    }
+
     public function testWorkerLogRecordsPassThroughWatcherLogger(): void
     {
         // Not reached, as the handler called before it does not bubble records.
